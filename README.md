@@ -139,7 +139,4 @@ pixi run python run_caml.py --clusterer dr_and_amp  --seeds 2411 1 2 3 4 5 6 7 8
 # 참고: val bias 라벨 사용 (가정 위반, 목표치)
 pixi run python run_caml.py --clusterer val_bias_lr --seeds 2411 1 2 3 4 5 6 7 8 9
 ```
-
-> 이외에도 명령어가 많으니 https://github.com/abhipsabasu/blackbox_bias_mitigation 를 참고해주세요.
-
 ---
