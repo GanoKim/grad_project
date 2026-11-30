@@ -1,12 +1,18 @@
 """
-CAML 용 교체 가능한 클러스터링 백엔드.
+CM(Cluster-based adaptive Margin loss) 용 교체 가능한 클러스터링 백엔드.
 
-레포 루트에 그대로 두면 된다 (margin_loss.py 와 같은 위치).
-기존 파일은 아무것도 수정하지 않는다.
+레포 루트에 그대로 두면 된다 (run_caml.py 와 같은 위치).
+기존 파일(utils/*, models/*)은 수정하지 않는다.
 
 사용:
     from clusterers import get_clusterer
-    labels = get_clusterer('val_bias_lr', val_feats=..., val_bias=...).fit_predict(Z, targets, raw)
+    labels = get_clusterer('dr_and_amp', val_feats=..., val_targets=..., ckpt=...).fit_predict(Z, targets, raw)
+
+주요 옵션:
+    'kmeans'        원 논문 CM (k-means, K=6)
+    'dr'            밀도비(DR) 단독 — bias 라벨 미사용 (ablation)
+    'dr_and_amp'    제안 방법: DR ∧ 편향 증폭 모델 확률(AMP) — bias 라벨 미사용
+    'val_bias_lr'   참고(reference): val 의 bias 라벨을 사용하므로 논문 가정 위반
 """
 import numpy as np
 from sklearn.cluster import (KMeans, AgglomerativeClustering, SpectralClustering,
@@ -14,7 +20,8 @@ from sklearn.cluster import (KMeans, AgglomerativeClustering, SpectralClustering
 from sklearn.decomposition import PCA
 from sklearn.linear_model import LogisticRegression
 from sklearn.mixture import GaussianMixture
-from sklearn.preprocessing import normalize
+from sklearn.model_selection import StratifiedKFold
+from sklearn.preprocessing import StandardScaler, normalize
 
 
 class _Base:
@@ -32,27 +39,11 @@ class SK(_Base):
 
 
 # --------------------------------------------------------------------------- #
-# 제안 기법
+# 참고(reference): val 의 bias 라벨 사용 — 논문 가정("no knowledge of the bias
+# attribute") 위반. 목표치 비교용으로만 사용한다.
 # --------------------------------------------------------------------------- #
 class ValBiasLR(_Base):
-    """val 세트의 bias 라벨로 학습한 선형 분류기의 예측을 클러스터로 사용.
-
-    왜 되는가:
-      CAML 의 마진은  1 - p(target | cluster)  이므로, 클러스터가 '클래스 구성이
-      치우치도록' 나뉘어야 소수 그룹 샘플이 큰 마진을 받는다. bias 속성으로 나누면
-      land 클러스터는 98% 가 landbird, water 클러스터는 85% 가 waterbird 가 되어
-      각 클러스터의 클래스-소수파(= 그룹 소수 샘플)가 자동으로 큰 마진을 받는다.
-
-    왜 baseline 오차 기반(JTT 식)은 안 되는가:
-      target XOR error 로 bias 를 추정하면 정확도는 94.8% 로 비슷하지만, 틀리는
-      5% 가 전부 소수 그룹에 몰린다 (baseline 이 이미 맞히는 소수 샘플은 오차로
-      잡히지 않는다). 결과적으로 소수의 38% 가 마진 <0.2 를 받는다.
-      val-LR 은 그룹별 정확도가 91.8~95.7% 로 균일해서 누락이 5.8% 로 떨어진다.
-
-    주의 (반드시 논문에 명시할 것):
-      val 의 그룹 어노테이션을 '모델 선택'이 아니라 '기법의 구성요소'로 쓴다.
-      가정이 DFR 등과 같은 '소량 그룹 라벨 사용' 범주로 내려간다.
-    """
+    """val 세트의 bias 라벨로 학습한 선형 분류기의 예측을 클러스터로 사용."""
 
     def __init__(self, val_feats, val_bias, C=0.01, sub=1, use_raw=True, seed=0):
         self.vf = np.asarray(val_feats, dtype=np.float32)
@@ -150,15 +141,94 @@ class EqualWidth1D(_Base):
 
 
 # --------------------------------------------------------------------------- #
-def get_clusterer(name, K=6, seed=0, bias=None, val_feats=None, val_bias=None, err=None):
+# 제안 방법: DR(밀도비) ∧ AMP(편향 증폭 모델 확률) — bias 라벨 미사용
+#   python run_caml.py --clusterer dr          --seeds 2411 1 2 3 4 5 6 7 8 9
+#   python run_caml.py --clusterer dr_and_amp  --seeds 2411 1 2 3 4 5 6 7 8 9
+# --------------------------------------------------------------------------- #
+DR_C = 3e-4          # 도메인(train vs val) 분류 held-out log-loss 로 사전 선택 (bias 라벨 불필요)
+
+
+def _gmm_split(score, targets, high_is_minor):
+    """클래스별 1D 2-성분 GMM 으로 라벨 없이 임계값 결정."""
+    mh = np.zeros(len(targets), bool)
+    for y in (0, 1):
+        s = score[targets == y].reshape(-1, 1)
+        g = GaussianMixture(2, random_state=0).fit(s)
+        comp = np.argmax(g.means_.ravel()) if high_is_minor else np.argmin(g.means_.ravel())
+        mh[targets == y] = g.predict(s) == comp
+    return mh
+
+
+class DensityRatio(_Base):
+    """클래스별 train vs (group-balanced) val 도메인 분류기 → log p_val(x)/p_train(x).
+    val 은 그룹 균형이므로 train 에서 드문 소수 그룹 샘플일수록 점수가 높다.
+    val 의 target 라벨만 사용하고 bias 라벨은 사용하지 않는다 (논문 CM 과 같은 가정)."""
+    def __init__(self, val_feats, val_targets, C=DR_C, seed=0, ckpt=None):
+        self.vf = np.asarray(val_feats, np.float32)
+        self.vy = np.asarray(val_targets).astype(int)
+        self.C, self.seed, self.ckpt = C, seed, ckpt
+
+    def score(self, raw, targets):
+        s_all = np.zeros(len(targets))
+        for y in (0, 1):
+            A, B = raw[targets == y], self.vf[self.vy == y]
+            sc = StandardScaler().fit(np.vstack([A, B]))
+            A, B = sc.transform(A), sc.transform(B)
+            s = np.zeros(len(A))
+            # train 샘플은 5-fold 교차적합 (자기 자신을 학습한 분류기로 점수 매기지 않음)
+            for tr, te in StratifiedKFold(5, shuffle=True, random_state=self.seed).split(A, np.zeros(len(A))):
+                lr = LogisticRegression(C=self.C, max_iter=3000).fit(
+                    np.vstack([A[tr], B]), np.r_[np.zeros(len(tr)), np.ones(len(B))])
+                s[te] = lr.decision_function(A[te]) + np.log(len(tr) / len(B))   # 사전확률 보정
+            s_all[targets == y] = s
+        return s_all
+
+    def fit_predict(self, Z, targets=None, raw=None):
+        t = np.asarray(targets).astype(int)
+        minor = _gmm_split(self.score(np.asarray(raw, np.float32), t), t, high_is_minor=True)
+        return np.where(minor, 1 - t, t)          # pseudo-bias = target XOR 추정 소수 → 2 클러스터
+
+
+class DensityRatioAmp(DensityRatio):
+    """DR ∧ AMP: DR 후보 중 편향 증폭 모델이 정답 클래스에 낮은 확률을 준 샘플만 소수로 판정.
+    편향 증폭 모델(ckpt)은 불러와 forward 만 수행한다 (추가 학습·증폭 없음)."""
+    def fit_predict(self, Z, targets=None, raw=None):
+        import torch
+        from models.basemodel import Network
+        import utils.config as config
+        t = np.asarray(targets).astype(int)
+        minor = _gmm_split(self.score(np.asarray(raw, np.float32), t), t, high_is_minor=True)
+        net = Network(config.model_name, config.num_class, config.mlp_neurons, config.hid_dim)
+        net.load_state_dict(torch.load(self.ckpt, map_location='cpu')); net.eval()
+        with torch.no_grad():
+            p1 = net(torch.from_numpy(np.asarray(raw, np.float32)))[1].numpy()
+        pcorr = np.where(t == 1, p1, 1 - p1)                 # 증폭 모델의 정답 클래스 확률
+        minor &= _gmm_split(pcorr, t, high_is_minor=False)   # 낮은 쪽 = 소수 후보 정제
+        return np.where(minor, 1 - t, t)
+
+
+# --------------------------------------------------------------------------- #
+def get_clusterer(name, K=6, seed=0, bias=None, val_feats=None, val_bias=None, err=None,
+                  val_targets=None, ckpt=None):
     """name 예시:
-         'kmeans'            논문 원본
-         'val_bias_lr'       제안 기법 (권장)
-         'val_bias_lr_x3'    제안 기법 + 각 bias 안에서 3분할 (K=6) — 더 나쁨
-         'oracle_bias'       천장 (반칙)
-         'random'            하한
+         'kmeans'            원 논문 CM
+         'dr'                DR 단독 (ablation)
+         'dr_and_amp'        제안 방법
+         'val_bias_lr'       참고: val bias 라벨 사용 (논문 가정 위반)
+         'val_bias_lr_x3'    참고 + 각 bias 안에서 3분할 (K=6)
+         'oracle_bias'       천장 대조군 (정답 bias 라벨)
+         'random'            하한 대조군
     """
     n = name.lower()
+
+    if n == 'dr_and_amp':
+        if val_feats is None or val_targets is None or ckpt is None:
+            raise ValueError("dr_and_amp 에는 val_feats / val_targets / ckpt 가 필요합니다")
+        return DensityRatioAmp(val_feats, val_targets, seed=seed, ckpt=ckpt)
+    if n == 'dr':
+        if val_feats is None or val_targets is None:
+            raise ValueError("dr 에는 val_feats / val_targets 가 필요합니다")
+        return DensityRatio(val_feats, val_targets, seed=seed, ckpt=ckpt)
 
     if n.startswith('val_bias_lr'):
         if val_feats is None or val_bias is None:
@@ -203,145 +273,3 @@ def get_clusterer(name, K=6, seed=0, bias=None, val_feats=None, val_bias=None, e
         return SK(lambda Z: SpectralClustering(n_clusters=K, affinity='nearest_neighbors',
                                                n_neighbors=15, random_state=seed).fit_predict(Z))
     raise ValueError(f'unknown clusterer: {name}')
-
-
-# --------------------------------------------------------------------------- #
-# 라벨-프리 제안 기법 (bias 라벨 미사용): dr, dr_and_dyn
-#   python run_caml.py --clusterer dr          --seeds 2411 1 2 3 4 5 6 7 8 9
-#   python run_caml.py --clusterer dr_and_dyn  --seeds 2411 1 2 3 4 5 6 7 8 9
-# --------------------------------------------------------------------------- #
-import os as _os
-from sklearn.model_selection import StratifiedKFold
-from sklearn.preprocessing import StandardScaler
-
-DR_C = 3e-4          # 도메인(train vs val) 분류 held-out log-loss 로 사전 선택 (라벨-프리)
-DYN_EPOCHS = 30      # baseline 학습 초반 30 epoch 의 정답 확률 평균
-DYN_SEED = 2411      # dyn 궤적용 baseline 은 1회만 학습해 캐시 (--ckpt 처럼 모든 시드가 공유)
-
-
-def _gmm_split(score, targets, high_is_minor):
-    """클래스별 1D 2-성분 GMM 으로 라벨 없이 임계값 결정."""
-    mh = np.zeros(len(targets), bool)
-    for y in (0, 1):
-        s = score[targets == y].reshape(-1, 1)
-        g = GaussianMixture(2, random_state=0).fit(s)
-        comp = np.argmax(g.means_.ravel()) if high_is_minor else np.argmin(g.means_.ravel())
-        mh[targets == y] = g.predict(s) == comp
-    return mh
-
-
-def dyn_trajectory(ckpt=None, seed=DYN_SEED, epochs=100):
-    """bias-amplified baseline(논문 Table 9) 학습 중 epoch 별 train 정답 클래스 확률 (epochs × N).
-    ① --ckpt 옆에 <ckpt>_traj.npy 가 있으면 그것을 사용
-    ② 없으면 Table 9 로 baseline 을 1회 학습해 ./new_models/dyn_traj_<encoder>_s<seed>.npy 에 캐시
-       (기존 체크포인트는 건드리지 않는다)"""
-    import utils.config as config
-    if ckpt:
-        p = ckpt.replace('.pth', '_traj.npy')
-        if _os.path.exists(p):
-            return np.load(p)
-    cache = f'./new_models/dyn_traj_{config.encoder}_s{seed}.npy'
-    if _os.path.exists(cache):
-        return np.load(cache)
-
-    import random, torch, torch.nn as nn
-    from torch.utils.data import DataLoader, WeightedRandomSampler
-    from utils.dataset import WaterBirds
-    from models.basemodel import Network
-    print(f'  [dyn] 궤적 캐시 없음 → Table 9 baseline 학습 (seed {seed}, 1회만)...', flush=True)
-    st = (random.getstate(), np.random.get_state(), torch.get_rng_state())   # 호출자 RNG 보존
-    random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
-    tr = WaterBirds('train')
-    w = 1. / tr.class_sample_count
-    sw = torch.from_numpy(np.array([w[t] for t in tr.targets])).double()
-    loader = DataLoader(tr, batch_size=256, sampler=WeightedRandomSampler(sw, len(sw)), num_workers=0)
-    net = Network(config.model_name, config.num_class, config.mlp_neurons, config.hid_dim)
-    opt = torch.optim.Adam(net.parameters(), lr=1e-4, weight_decay=1)            # Table 9
-    X, Y = torch.from_numpy(tr.features).float(), torch.from_numpy(tr.targets).long()
-    traj = []
-    for _ in range(epochs):
-        net.train()
-        for _, f, t, _, _ in loader:
-            loss = nn.CrossEntropyLoss()(net(f.float())[0], t.long())
-            opt.zero_grad(); loss.backward(); opt.step()
-        net.eval()
-        with torch.no_grad():
-            traj.append(net(X)[0].softmax(1)[torch.arange(len(Y)), Y].numpy())
-    traj = np.array(traj)
-    _os.makedirs(_os.path.dirname(cache), exist_ok=True)
-    np.save(cache, traj)
-    random.setstate(st[0]); np.random.set_state(st[1]); torch.set_rng_state(st[2])
-    print(f'  [dyn] 저장: {cache}', flush=True)
-    return traj
-
-
-class DensityRatio(_Base):
-    """클래스별 train vs (group-balanced) val 도메인 분류기 → log p_val(x)/p_train(x).
-    val 은 그룹 균형이므로 train 에서 드문 소수 그룹 샘플일수록 점수가 높다.
-    val 의 target 라벨만 사용하고 bias 라벨은 사용하지 않는다 (논문 CM 과 같은 가정).
-    use_dyn=True 이면 baseline 초반 학습에서 정답 확률이 낮았던 샘플과 AND 결합."""
-    def __init__(self, val_feats, val_targets, C=DR_C, seed=0, use_dyn=False, ckpt=None):
-        self.vf = np.asarray(val_feats, np.float32)
-        self.vy = np.asarray(val_targets).astype(int)
-        self.C, self.seed, self.use_dyn, self.ckpt = C, seed, use_dyn, ckpt
-
-    def score(self, raw, targets):
-        s_all = np.zeros(len(targets))
-        for y in (0, 1):
-            A, B = raw[targets == y], self.vf[self.vy == y]
-            sc = StandardScaler().fit(np.vstack([A, B]))
-            A, B = sc.transform(A), sc.transform(B)
-            s = np.zeros(len(A))
-            # train 샘플은 5-fold 교차적합 (자기 자신을 학습한 분류기로 점수 매기지 않음)
-            for tr, te in StratifiedKFold(5, shuffle=True, random_state=self.seed).split(A, np.zeros(len(A))):
-                lr = LogisticRegression(C=self.C, max_iter=3000).fit(
-                    np.vstack([A[tr], B]), np.r_[np.zeros(len(tr)), np.ones(len(B))])
-                s[te] = lr.decision_function(A[te]) + np.log(len(tr) / len(B))   # 사전확률 보정
-            s_all[targets == y] = s
-        return s_all
-
-    def fit_predict(self, Z, targets=None, raw=None):
-        t = np.asarray(targets).astype(int)
-        minor = _gmm_split(self.score(np.asarray(raw, np.float32), t), t, high_is_minor=True)
-        if self.use_dyn:
-            dyn = dyn_trajectory(self.ckpt)[:DYN_EPOCHS].mean(0)
-            minor &= _gmm_split(dyn, t, high_is_minor=False)
-        return np.where(minor, 1 - t, t)          # pseudo-bias = target XOR 추정 소수 → 2 클러스터
-
-
-_get_clusterer_orig = get_clusterer
-
-
-def get_clusterer(name, K=6, seed=0, bias=None, val_feats=None, val_bias=None, err=None,
-                  val_targets=None, ckpt=None):
-    n = name.lower()
-    if n in ('dr', 'dr_and_dyn'):
-        if val_feats is None or val_targets is None:
-            raise ValueError(f"{name} 에는 val_feats / val_targets 가 필요합니다")
-        return DensityRatio(val_feats, val_targets, seed=seed, use_dyn=(n == 'dr_and_dyn'), ckpt=ckpt)
-    return _get_clusterer_orig(name, K, seed, bias, val_feats, val_bias, err)
-
-class DensityRatioAmp(DensityRatio):
-    def fit_predict(self, Z, targets=None, raw=None):
-        import torch
-        from models.basemodel import Network
-        import utils.config as config
-        t = np.asarray(targets).astype(int)
-        minor = _gmm_split(self.score(np.asarray(raw, np.float32), t), t, high_is_minor=True)
-        net = Network(config.model_name, config.num_class, config.mlp_neurons, config.hid_dim)
-        net.load_state_dict(torch.load(self.ckpt, map_location='cpu')); net.eval()
-        with torch.no_grad():
-            p1 = net(torch.from_numpy(np.asarray(raw, np.float32)))[1].numpy()
-        pcorr = np.where(t == 1, p1, 1 - p1)                 # 증폭 모델의 정답 클래스 확률
-        minor &= _gmm_split(pcorr, t, high_is_minor=False)   # 낮은 쪽 = 소수 후보 정제
-        return np.where(minor, 1 - t, t)
-
-
-_get_clusterer_dr = get_clusterer
-
-
-def get_clusterer(name, K=6, seed=0, bias=None, val_feats=None, val_bias=None, err=None,
-                  val_targets=None, ckpt=None):
-    if name.lower() == 'dr_and_amp':
-        return DensityRatioAmp(val_feats, val_targets, seed=seed, ckpt=ckpt)
-    return _get_clusterer_dr(name, K, seed, bias, val_feats, val_bias, err, val_targets, ckpt)

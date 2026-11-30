@@ -6,9 +6,8 @@ CAML (margin) 재현 + 클러스터링 교체 실험용 러너.
 
     python run_caml.py --clusterer kmeans       --seeds 2411 1 2 3 4 5 6 7 8 9
     python run_caml.py --clusterer val_bias_lr  --seeds 2411 1 2 3 4 5 6 7 8 9
-    python run_caml.py --clusterer oracle_bias  --seeds 2411 1 2 3 4 5 6 7 8 9
-    python run_caml.py --clusterer dr           --seeds 2411 1 2 3 4 5 6 7 8 9   # 라벨-프리
-    python run_caml.py --clusterer dr_and_dyn   --seeds 2411 1 2 3 4 5 6 7 8 9   # 라벨-프리 (권장)
+    python run_caml.py --clusterer dr           --seeds 2411 1 2 3 4 5 6 7 8 9
+    python run_caml.py --clusterer dr_and_amp   --seeds 2411 1 2 3 4 5 6 7 8 9 
 
 원 코드와의 차이 (의도적):
   1) 학습 루프 안의 배치별 kmeans.predict 를 1회 사전계산 + 인덱싱으로 대체.
