@@ -1,0 +1,8 @@
+pip install -r requirements.txt
+# 1) 임베딩 추출 (data/embeddings/ 에 저장)
+python extract_features.py
+# 2) 편향 증폭 모델 (체크포인트를 커밋했다면 생략)
+python train_baseline_orig.py 2411 ./new_models/basemodel_resnet18.pth
+# 3) 실험
+python run_caml.py --clusterer kmeans     --seeds 2411 1 2 3 4 5 6 7 8 9
+python run_caml.py --clusterer dr_and_amp --seeds 2411 1 2 3 4 5 6 7 8 9

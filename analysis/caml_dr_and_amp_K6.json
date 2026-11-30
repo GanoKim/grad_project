@@ -1,0 +1,307 @@
+{
+  "clusterer": "dr_and_amp",
+  "K": 6,
+  "seeds": [
+    2411,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "worst_mean": 84.6,
+  "worst_std": 2.05,
+  "avg_mean": 87.09,
+  "avg_std": 0.41,
+  "margin_separation": 0.6201,
+  "minority_missed_frac": 0.0958,
+  "cluster_time_mean_s": 0.268,
+  "ckpt": "./new_models/basemodel_resnet18.pth",
+  "embed_dir": "./data/embeddings/waterbirds_resnet18_embeddings",
+  "margin_stage_config": {
+    "base_lr": 0.01,
+    "weight_decay": 0.01,
+    "base_batch_size": 64,
+    "epochs": 100,
+    "scale": 8,
+    "std": 0.2,
+    "K": 6,
+    "opt_m": "adam"
+  },
+  "paper_table11_waterbirds_resnet18": {
+    "base_lr": 0.01,
+    "weight_decay": 0.01,
+    "base_batch_size": 64,
+    "epochs": 100,
+    "scale": 8,
+    "std": 0.2,
+    "K": 6,
+    "opt_m": "adam"
+  },
+  "runs": [
+    {
+      "epoch": 92,
+      "val_acc": 89.47,
+      "test_worst": 80.06,
+      "test_avg": 86.43,
+      "test_global": 88.68,
+      "test_groups": [
+        [
+          90.51,
+          90.42
+        ],
+        [
+          84.74,
+          80.06
+        ]
+      ],
+      "seed": 2411,
+      "clusterer": "dr_and_amp",
+      "n_clusters": 2,
+      "baseline_train_acc": 93.64,
+      "baseline_amp_gap": 58.22,
+      "margin_separation": 0.6201,
+      "minority_missed_frac": 0.0958,
+      "cluster_time_s": 0.682,
+      "train_time_s": 28.7
+    },
+    {
+      "epoch": 20,
+      "val_acc": 89.66,
+      "test_worst": 86.14,
+      "test_avg": 87.08,
+      "test_global": 87.47,
+      "test_groups": [
+        [
+          89.31,
+          86.25
+        ],
+        [
+          86.6,
+          86.14
+        ]
+      ],
+      "seed": 1,
+      "clusterer": "dr_and_amp",
+      "n_clusters": 2,
+      "baseline_train_acc": 93.64,
+      "baseline_amp_gap": 58.22,
+      "margin_separation": 0.6176,
+      "minority_missed_frac": 0.0958,
+      "cluster_time_s": 0.207,
+      "train_time_s": 28.6
+    },
+    {
+      "epoch": 68,
+      "val_acc": 89.85,
+      "test_worst": 82.88,
+      "test_avg": 86.44,
+      "test_global": 85.83,
+      "test_groups": [
+        [
+          87.8,
+          82.88
+        ],
+        [
+          86.29,
+          88.79
+        ]
+      ],
+      "seed": 2,
+      "clusterer": "dr_and_amp",
+      "n_clusters": 2,
+      "baseline_train_acc": 93.64,
+      "baseline_amp_gap": 58.22,
+      "margin_separation": 0.6198,
+      "minority_missed_frac": 0.0958,
+      "cluster_time_s": 0.201,
+      "train_time_s": 35.9
+    },
+    {
+      "epoch": 93,
+      "val_acc": 89.66,
+      "test_worst": 84.3,
+      "test_avg": 87.27,
+      "test_global": 86.9,
+      "test_groups": [
+        [
+          88.91,
+          84.3
+        ],
+        [
+          88.01,
+          87.85
+        ]
+      ],
+      "seed": 3,
+      "clusterer": "dr_and_amp",
+      "n_clusters": 2,
+      "baseline_train_acc": 93.64,
+      "baseline_amp_gap": 58.22,
+      "margin_separation": 0.6221,
+      "minority_missed_frac": 0.1,
+      "cluster_time_s": 0.199,
+      "train_time_s": 48.5
+    },
+    {
+      "epoch": 36,
+      "val_acc": 89.47,
+      "test_worst": 85.67,
+      "test_avg": 87.56,
+      "test_global": 88.4,
+      "test_groups": [
+        [
+          90.64,
+          87.49
+        ],
+        [
+          85.67,
+          86.45
+        ]
+      ],
+      "seed": 4,
+      "clusterer": "dr_and_amp",
+      "n_clusters": 2,
+      "baseline_train_acc": 93.64,
+      "baseline_amp_gap": 58.22,
+      "margin_separation": 0.6183,
+      "minority_missed_frac": 0.0917,
+      "cluster_time_s": 0.44,
+      "train_time_s": 48.7
+    },
+    {
+      "epoch": 56,
+      "val_acc": 90.23,
+      "test_worst": 86.34,
+      "test_avg": 87.02,
+      "test_global": 87.25,
+      "test_groups": [
+        [
+          88.51,
+          86.34
+        ],
+        [
+          86.45,
+          86.76
+        ]
+      ],
+      "seed": 5,
+      "clusterer": "dr_and_amp",
+      "n_clusters": 2,
+      "baseline_train_acc": 93.64,
+      "baseline_amp_gap": 58.22,
+      "margin_separation": 0.6283,
+      "minority_missed_frac": 0.0917,
+      "cluster_time_s": 0.18,
+      "train_time_s": 52.1
+    },
+    {
+      "epoch": 25,
+      "val_acc": 90.23,
+      "test_worst": 86.16,
+      "test_avg": 87.56,
+      "test_global": 87.44,
+      "test_groups": [
+        [
+          88.51,
+          86.16
+        ],
+        [
+          88.16,
+          87.38
+        ]
+      ],
+      "seed": 6,
+      "clusterer": "dr_and_amp",
+      "n_clusters": 2,
+      "baseline_train_acc": 93.64,
+      "baseline_amp_gap": 58.22,
+      "margin_separation": 0.6235,
+      "minority_missed_frac": 0.0917,
+      "cluster_time_s": 0.228,
+      "train_time_s": 34.6
+    },
+    {
+      "epoch": 52,
+      "val_acc": 89.85,
+      "test_worst": 86.34,
+      "test_avg": 87.46,
+      "test_global": 87.59,
+      "test_groups": [
+        [
+          89.05,
+          86.34
+        ],
+        [
+          87.54,
+          86.92
+        ]
+      ],
+      "seed": 7,
+      "clusterer": "dr_and_amp",
+      "n_clusters": 2,
+      "baseline_train_acc": 93.64,
+      "baseline_amp_gap": 58.22,
+      "margin_separation": 0.6271,
+      "minority_missed_frac": 0.0917,
+      "cluster_time_s": 0.189,
+      "train_time_s": 40.2
+    },
+    {
+      "epoch": 39,
+      "val_acc": 89.66,
+      "test_worst": 84.89,
+      "test_avg": 87.02,
+      "test_global": 87.9,
+      "test_groups": [
+        [
+          89.27,
+          87.94
+        ],
+        [
+          85.98,
+          84.89
+        ]
+      ],
+      "seed": 8,
+      "clusterer": "dr_and_amp",
+      "n_clusters": 2,
+      "baseline_train_acc": 93.64,
+      "baseline_amp_gap": 58.22,
+      "margin_separation": 0.6233,
+      "minority_missed_frac": 0.0958,
+      "cluster_time_s": 0.181,
+      "train_time_s": 38.7
+    },
+    {
+      "epoch": 23,
+      "val_acc": 89.29,
+      "test_worst": 83.19,
+      "test_avg": 87.08,
+      "test_global": 86.78,
+      "test_groups": [
+        [
+          89.89,
+          83.19
+        ],
+        [
+          86.45,
+          88.79
+        ]
+      ],
+      "seed": 9,
+      "clusterer": "dr_and_amp",
+      "n_clusters": 2,
+      "baseline_train_acc": 93.64,
+      "baseline_amp_gap": 58.22,
+      "margin_separation": 0.6172,
+      "minority_missed_frac": 0.0917,
+      "cluster_time_s": 0.172,
+      "train_time_s": 41.2
+    }
+  ]
+}

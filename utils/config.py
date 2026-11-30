@@ -23,9 +23,9 @@ hid_dim = _encoder_hid_dim[encoder]
 # ----------------------Baseline Hyperparams-------------------------- #
 # 이 부분을 수정하여 최적의 Accuracy를 냅니다.
 base_epochs = 100
-base_batch_size = 256
-base_lr = 0.0001
-weight_decay = 1  # Vary this to train a bias-amplified model
+base_batch_size = 64
+base_lr = 0.01
+weight_decay = 0.01  # Vary this to train a bias-amplified model
 scale = 8
 std = 0.2
 K = 6

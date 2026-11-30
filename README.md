@@ -1,4 +1,4 @@
-# 🎓 졸업 프로젝트: [프로젝트 이름 미정]
+# 🎓 졸업 프로젝트: 밀도비 추정 & 편향 증폭 모델을 사용하여 소수 그룹 추론을 통한 블랙박스 특징 추출기 편향 완화 기법(CM) 개선
 
 이 프로젝트는 **Mitigating biases in blackbox feature extractors for image classification tasks** 논문의 문제점을 인식하고, 문제가 되는 코드를 수정하는 **4인 팀 프로젝트**입니다.
 
@@ -18,8 +18,10 @@
 
 본 프로젝트는 아래 논문의 코드를 기반으로 개선 및 연구를 진행하고 있습니다.
 
-- **원본 논문:** Mitigating biases in blackbox feature extractors for image classification tasks
+````markdown
+- **원본 논문:** A. Basu, S. S. Mallick, R. V. Babu. *Mitigating Biases in Blackbox Feature Extractors for Image Classification Tasks.* NeurIPS 2024.
 - **원본 코드:** https://github.com/abhipsabasu/blackbox_bias_mitigation
+- **밀도비 추정 기법:** S. Bickel, M. Brückner, T. Scheffer. *Discriminative Learning for Differing Training and Test Distributions.* ICML 2007.
 
 ---
 
@@ -61,8 +63,6 @@ curl -fsSL https://pixi.sh/install.sh | bash
 source ~/.bashrc
 ```
 
-> **참고:**https://gli.konkuk.ac.kr/board/lectures/machine-learning/exercises/environment-setup.html (오병국 교수님 사이트)에서 자세한 사항을 체크해주세요.
-
 ---
 
 ### 4. GitHub 저장소 클론
@@ -86,26 +86,38 @@ cd grad_project
 ## 📁 프로젝트 폴더 구조
 ```
 grad_project/
-├── .pixi/                  # Pixi 환경 설정 (자동 생성)
-├── data/                   # 데이터셋(이미지, npy)
-├── models/                 # 모델 코드
-├── new_models/             # 우리가 학습한 모델 저장
-├── saved_models/           # 미리 학습된 모델 저장
-├── utils/                  # 유틸리티 함수
-├── extract_features.py     # 특징 추출 스크립트
-├── margin_loss.py          # Margin Loss 구현
+├── analysis/                           # 실험 결과 (run_caml.py 출력)
+│   ├── caml_kmeans_K6.json             #   원 논문 CM
+│   ├── caml_dr_K6.json                 #   DR 단독
+│   ├── caml_dr_and_amp_K6.json         #   제안 방법 (DR & AMP)
+│   └── caml_val_bias_lr_K6.json        #   참고 (bias 라벨 사용)
+├── data/
+│   └── embeddings/
+│       ├── waterbirds_resnet18_embeddings/               # train / test 임베딩
+│       │   └── {train,test}_{feats,targets,bias}.npy
+│       └── waterbirds_resnet18_val_balanced_embeddings/  # group-balanced val (4그룹 × 133장)
+│           └── val_{feats,targets,bias}.npy
+├── models/
+│   └── basemodel.py                    # Network(편향 증폭 모델), NetworkMargin(마진 모델)
+├── new_models/
+│   └── basemodel_resnet18.pth          # 1단계 편향 증폭 모델 (실험 기본 체크포인트)
+├── utils/
+│   ├── clustering.py
+│   ├── config.py                       # 경로 · 하이퍼파라미터 (논문 Table 11)
+│   ├── dataset.py                      # 임베딩 로더
+│   └── utils.py
+├── clusterers.py                       # 클러스터링 백엔드: kmeans / dr / dr_and_amp / val_bias_lr
+├── run_caml.py                         # 마진 학습 + 모델 선택 + 평가 (결과 JSON 저장)
+├── extract_features.py                 # 이미지 → 512차원 임베딩 추출 (팀 작성)
+├── margin_loss.py                      # 원본 학습 코드
+├── pixi.lock                           # Pixi 패키지 잠금 파일
+├── pixi.toml                           # Pixi 환경 설정
+├── requirements.txt                    # 패키지 의존성 목록
+├── 명령어.txt                           # 자주 쓰는 실행 명령어
 ├── .gitattributes
 ├── .gitignore
-├── pixi.lock               # Pixi 패키지 잠금 파일
-├── pixi.toml               # Pixi 환경 설정
-├── requirements.txt        # 패키지 의존성 목록
-├── 졸프 테스트 결과.txt     # 테스트 결과 기록
-├── log.txt                 # 코드 변경 사항 기록
 └── README.md
 ```
-
-> **참고:** 이미지, npy 파일은 용량 문제로 인해 GItHub에 업로드할 수 없었습니다.
-다운로드 링크는 https://drive.google.com/file/d/1OscO8ibNTFov4e7XeHDCHlhfZ4mUy6vs/view?usp=sharing 입니다.
 
 ---
 
@@ -114,12 +126,17 @@ grad_project/
 # 패키지 환경 설치
 pixi install
 
-# 학습 실행 (예시)
-pixi run python margin_loss.py --dataset waterbirds --train --type baseline --bias --seed (...)
-pixi run python margin_loss.py --dataset waterbirds --train --type margin --seed (...)
+# 원 논문 CM (k-means)
+pixi run python run_caml.py --clusterer kmeans      --seeds 2411 1 2 3 4 5 6 7 8 9
 
-# 평가 실행 (예시)
-pixi run python margin_loss.py --dataset waterbirds --type baseline --clustering
+# DR 단독 (ablation)
+pixi run python run_caml.py --clusterer dr          --seeds 2411 1 2 3 4 5 6 7 8 9
+
+# 제안 방법: DR & AMP
+pixi run python run_caml.py --clusterer dr_and_amp  --seeds 2411 1 2 3 4 5 6 7 8 9
+
+# 참고: val bias 라벨 사용 (가정 위반, 목표치)
+pixi run python run_caml.py --clusterer val_bias_lr --seeds 2411 1 2 3 4 5 6 7 8 9
 ```
 
 > 이외에도 명령어가 많으니 https://github.com/abhipsabasu/blackbox_bias_mitigation 를 참고해주세요.
