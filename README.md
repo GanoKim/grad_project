@@ -18,10 +18,11 @@
 
 본 프로젝트는 아래 논문의 코드를 기반으로 개선 및 연구를 진행하고 있습니다.
 
-````markdown
 - **원본 논문:** A. Basu, S. S. Mallick, R. V. Babu. *Mitigating Biases in Blackbox Feature Extractors for Image Classification Tasks.* NeurIPS 2024.
 - **원본 코드:** https://github.com/abhipsabasu/blackbox_bias_mitigation
 - **밀도비 추정 기법:** S. Bickel, M. Brückner, T. Scheffer. *Discriminative Learning for Differing Training and Test Distributions.* ICML 2007.
+
+`utils/`, `models/`, `margin_loss.py`는 원본 코드입니다. 단, `utils/config.py`는 하이퍼파라미터를 바꾸기 쉽도록 구조를 일부 수정했습니다. `clusterers.py`, `run_caml.py`, `extract_features.py`는 팀에서 작성했습니다.
 
 ---
 
@@ -103,11 +104,11 @@ grad_project/
 │   └── basemodel_resnet18.pth          # 1단계 편향 증폭 모델 (실험 기본 체크포인트)
 ├── utils/
 │   ├── clustering.py
-│   ├── config.py                       # 경로 · 하이퍼파라미터 (논문 Table 11)
+│   ├── config.py                       # 경로 · 하이퍼파라미터 (논문 Table 11, 팀 수정)
 │   ├── dataset.py                      # 임베딩 로더
 │   └── utils.py
-├── clusterers.py                       # 클러스터링 백엔드: kmeans / dr / dr_and_amp / val_bias_lr
-├── run_caml.py                         # 마진 학습 + 모델 선택 + 평가 (결과 JSON 저장)
+├── clusterers.py                       # 클러스터링 백엔드: kmeans / dr / dr_and_amp / val_bias_lr (팀 작성)
+├── run_caml.py                         # 마진 학습 + 모델 선택 + 평가, 결과 JSON 저장 (팀 작성)
 ├── extract_features.py                 # 이미지 → 512차원 임베딩 추출 (팀 작성)
 ├── margin_loss.py                      # 원본 학습 코드
 ├── pixi.lock                           # Pixi 패키지 잠금 파일
