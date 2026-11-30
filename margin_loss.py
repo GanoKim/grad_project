@@ -152,16 +152,6 @@ def train(model, NUM_EPOCHS, optimizer, DEVICE, train_loader, valid_loader, test
         baseline = baseline.to(DEVICE)
         kmeans, _, all_margins = get_margins(train_loader, baseline, DEVICE)
     
-    # [추가] dyn 용 궤적: bias 증폭 baseline 학습 초반 DYN_EPOCHS 동안 train 전체의 정답 클래스 확률.
-    #        순수 forward 라 RNG·가중치에 영향 없음 → 저장되는 basemodel pth 는 기록 전과 동일.
-    record_traj = (args.type == 'baseline' and args.bias)
-    DYN_EPOCHS = 30
-    traj = []
-    if record_traj:
-        _tr = train_loader.dataset
-        _X = torch.from_numpy(np.asarray(_tr.features, dtype=np.float32)).to(DEVICE)
-        _Y = torch.from_numpy(np.asarray(_tr.targets)).long().to(DEVICE)
-
     start_time = time.time()
     best_val = 0
     best_worst, best_avg = 999, 999
@@ -208,9 +198,6 @@ def train(model, NUM_EPOCHS, optimizer, DEVICE, train_loader, valid_loader, test
         model.eval()
         
         with torch.set_grad_enabled(False): # save memory during inference
-            if record_traj and epoch < DYN_EPOCHS:   # [추가]
-                _p = model(_X)[0].softmax(1)[torch.arange(len(_Y), device=DEVICE), _Y]
-                traj.append(_p.cpu().numpy())
             
             train_acc, train_worst, train_avg = compute_accuracy(model, train_loader, device=DEVICE)
             val_acc, val_worst, val_avg = compute_accuracy(model, valid_loader, device=DEVICE)
@@ -236,10 +223,6 @@ def train(model, NUM_EPOCHS, optimizer, DEVICE, train_loader, valid_loader, test
                 
         
     print('Total Training Time: %.2f min' % ((time.time() - start_time)/60))
-    if record_traj:   # [추가] run_caml.py --clusterer dr_and_dyn 이 <ckpt>_traj.npy 를 자동으로 찾는다
-        traj_path = os.path.normpath(config.basemodel_path).replace('.pth', '_traj.npy')
-        np.save(traj_path, np.array(traj))
-        print('dyn trajectory saved:', traj_path, np.array(traj).shape)
     
     print("Final val acc", best_val)
     print("Test Worst:", best_worst)
